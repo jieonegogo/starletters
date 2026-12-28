@@ -95,10 +95,10 @@ async function initOffline(){
   const check=async()=>{
    try{
     if(!navigator.serviceWorker.controller)return status('請在連線時重開一次以完成離線設定')
-    const name='starletters-v20'
+    const name='starletters-v21'
     if(!(await caches.keys()).includes(name))return status('新版離線資料尚未就緒，請保持連線並重開')
     const c=await caches.open(name)
-    const assets=await Promise.all(['./index.html','./app.js','./style.css','./cards.js','./sky.webp'].map(k=>c.match(k)))
+    const assets=await Promise.all(['./index.html','./app.js','./style.css','./cards.js','./sky.webp','./entry.js','./entry-config.js'].map(k=>c.match(k)))
     status(assets.every(Boolean)?'離線版已備妥 · 請在同一個瀏覽器開啟原網址':'請連線並重開以更新離線資料')
    }catch{status('此瀏覽器無法確認離線狀態')}
   }
@@ -547,7 +547,7 @@ let draftTimer
 $('draft').oninput=e=>{let d=e.target;S.draft=d.value;clearTimeout(draftTimer);draftTimer=setTimeout(()=>{draftTimer=null;save()},450);d.style.height='auto';d.style.height=d.scrollHeight+'px'}
 $('draft').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();$('send').requestSubmit()}}
 
-const titles={patSettings:'拍一拍設定',crop:'調整圖片',rates:'機率設定',identities:'對方的形象',moods:'心情日曆',ring:'模擬來電',hangup:'模擬通話',mode:'回覆模式',cards:'我的字卡',edit:'編輯字卡',new:'新增字卡',import:'批次匯入',review:'確認匯入',heart:'心動收藏',message:'訊息選單',letter:'今日來信',mail:'星間信箱',read:'讀信',compose:'寄給未來',tools:'星光工具箱',days:'重要日',diary:'心情手帳',settings:'聊天設定',look:'外觀設定',data:'匯入與備份',stats:'聊天統計',choice:'幫我抉擇',luck:'今日星籤',music:'音樂播放器',call:'模擬通話',emoji:'表情與貼圖',more:'更多功能',image:'儲存圖片',profile:'暱稱與頭像',restore:'還原完整備份',settingsClip:'音效',choose:'選取對話',detail:'來信內容',saved:'主題收藏',group:'管理分組'}
+const titles={entrySettings:'入場密碼',patSettings:'拍一拍設定',crop:'調整圖片',rates:'機率設定',identities:'對方的形象',moods:'心情日曆',ring:'模擬來電',hangup:'模擬通話',mode:'回覆模式',cards:'我的字卡',edit:'編輯字卡',new:'新增字卡',import:'批次匯入',review:'確認匯入',heart:'心動收藏',message:'訊息選單',letter:'今日來信',mail:'星間信箱',read:'讀信',compose:'寄給未來',tools:'星光工具箱',days:'重要日',diary:'心情手帳',settings:'聊天設定',look:'外觀設定',data:'匯入與備份',stats:'聊天統計',choice:'幫我抉擇',luck:'今日星籤',music:'音樂播放器',call:'模擬通話',emoji:'表情與貼圖',more:'更多功能',image:'儲存圖片',profile:'暱稱與頭像',restore:'還原完整備份',settingsClip:'音效',choose:'選取對話',detail:'來信內容',saved:'主題收藏',group:'管理分組'}
 let historyStack=[],candidate=[],backup,editID='',batchText='',batchGroup='',imageURL='',currentLetter=null,decision='',callText='',pickedGroup='',draftAnswer='',editReturn=0
 const content=$('content'),dialog=$('dialog')
 function close(){crop=null;dialog.close();historyStack=[];here='';clearInterval(callTimer);chrome()}
@@ -675,7 +675,7 @@ function resetRates(){
 function settings(){
  const list=['功能','節奏','音效','顯示','暱稱']
  let s='<div class="tabs">'+list.map(t=>b('tab',t,'',t===tab?'on':'',t)).join('')+'</div>'
- s+=item('rates','機率設定','chart')
+ s+=item('rates','機率設定','chart')+item('entrySettings','入場密碼','lock')
  if(tab==='功能')return s+item('arrivalSettings','開場與狀態字卡','star')+item('patSettings','拍一拍設定','tap')+manualSwitch()+toggle('randomQuote','對方引用我的訊息','有機會隨機引用你最近十則訊息之一。')+toggle('join','連句','隨機合併兩張文字卡。')+toggle('quote','引用回覆','輕點任一訊息可選擇引用、收藏或刪除。')+toggle('receipt','已讀回執')+(P.receipt?select('mark','已讀樣式',['圖形','文字']):'')+toggle('readOnly','偶爾已讀不回','開啟後每次有 '+P.rates.skip+'% 機會略過回覆。')+toggle('typing','正在輸入')+field('writing','輸入中提示文字')+select('time','訊息時間',['24 小時','24 小時含秒','12 小時','12 小時含秒','隱藏'])+toggle('showCall','模擬通話','純文字模擬，不會使用相機與麥克風。')
  if(tab==='節奏')return s+range('lo','最短等待',0,60,' 秒')+range('hi','最長等待',0,120,' 秒')+toggle('auto','主動傳來消息','網頁開啟且正在聊天畫面時生效。')+(P.auto?range('interval','閒置多久後開始',1,120,' 分鐘'):'')+toggle('mix','混合模式','附加的 Emoji 與文字一起發送。')
  if(tab==='音效')return s+toggle('audio','訊息提示音')+range('volume','音量',0,100,'%')+['out','incoming','tap'].map((k,i)=>box(select(k,['送出訊息','收到訊息','拍一拍'][i],['水滴','輕敲','星光'])+row(b('test','試聽','music','soft',k)+b('clip','本機音效','','soft',k)+(P[k+'Clip']?b('clearPic','移除自訂','','red',k+'Clip'):'')))).join('')
@@ -683,7 +683,7 @@ function settings(){
  return s+avatarFields()+field('name','網站名稱')
 }
 const visualKeys=['coverShape','glass','coverMode','arrivalPic','dayPic','callPic','frames','theme','size','font','wall','dailyPic','blur','light','sent','got','radius','alpha','showAvatar','mePic','youPic']
-const pages={patSettings,crop:cropPage,
+const pages={entrySettings:()=>note('入場密碼適用於每個訪客；記住裝置只存在於目前瀏覽器。')+box(input('entryNew','新密碼（至少 8 字元）','','password',128)+input('entryAgain','再次輸入','','password',128)+b('entryChange','產生密碼更新檔','lock','primary full')+note('將下載的 entry-config.js 上傳至 GitHub 倉庫根目錄，替換同名檔案。發布後新密碼才會對所有裝置生效。')+'<a class="soft full" href="https://github.com/jieonegogo/starletters/upload/main" target="_blank" rel="noopener noreferrer">開啟 GitHub 上傳頁</a>')+b('entryLock','鎖定並重新登入','lock','soft full')+note('前端密碼僅用於阻擋偶然訪客，並非真正的帳號驗證或資料加密。'),patSettings,crop:cropPage,
  rates:ratesPage,identities:identitiesPage,
  moods:()=>Object.keys(S.moods).sort().reverse().map(d=>box(row('<strong class="fill">'+esc(d)+'</strong>'+esc(S.moods[d]||'今天留白')))).join(''),
  ring:()=>'<div class="call">'+avatar('you')+'<h2>'+esc(whoName())+'</h2><p>邀請你通話</p>'+acts(b('chat','拒接','','red')+b('answerCall','接聽','call','primary'))+'</div>',
@@ -699,7 +699,7 @@ const pages={patSettings,crop:cropPage,
  saved:()=>S.saved.map((v,i)=>row(b('loadStyle',v.name,'palette','item fill',i)+ib('delStyle','刪除','del',i))).join('')||note('在外觀設定裡按「保存主題」，就可以在這裡切換。'),
  more:()=>tiles([['today','今日狀態','star'],['searchPage','搜尋對話','search'],['mode','回覆模式','cards'],['photo','傳相片','photo'],['tap','拍一拍','tap'],['cards','字卡庫','cards'],['heart','心動收藏','heart'],['choose','對話長圖','photo'],['tools','工具箱','tools'],['look','外觀設定','palette'],['settings','聊天設定','gear'],['data','匯入與備份','db'],...(P.showCall?[['call','模擬通話','call']]:[])]),
  tools:()=>tiles([['stats','星間回憶錄','chart'],['choice','幫我抉擇','choice'],['luck','今日星籤','moon'],['days','重要日','days'],['diary','心情手帳','book'],['mail','信箱','mail'],['music','音樂播放器','music'],['choose','對話長圖','photo']]),
- data:()=>box('本機資料 · v2.0<small id="offlineState">'+esc(offlineState)+'</small>'+note('網站免登入，其他裝置看不到你的本機內容。換瀏覽器、換手機或清除網站資料前請先備份。檔案未加密，請妥善保管。'))+item('backup','下載完整備份（含對話和圖片）','db')+item('restoreFile','從完整備份還原','db')+item('export','匯出全部字卡','cards')+item('onlyMine','只匯出自建字卡','cards')+item('import','匯入字卡','cards')+note('字卡包只包含字卡與分組，不包含私人對話。完整備份不含播放器暫載的音樂。')+acts(b('clearChat','清空對話與收藏','','red')+b('reset','重設所有資料','','red')),
+ data:()=>box('本機資料 · v2.1<small id="offlineState">'+esc(offlineState)+'</small>'+note('入場密碼只限制一般訪客，其他裝置看不到你的本機內容。換瀏覽器、換手機或清除網站資料前請先備份。檔案未加密，請妥善保管。'))+item('backup','下載完整備份（含對話和圖片）','db')+item('restoreFile','從完整備份還原','db')+item('export','匯出全部字卡','cards')+item('onlyMine','只匯出自建字卡','cards')+item('import','匯入字卡','cards')+note('字卡包只包含字卡與分組，不包含私人對話。完整備份不含播放器暫載的音樂。')+acts(b('clearChat','清空對話與收藏','','red')+b('reset','重設所有資料','','red')),
  restore:()=>box('備份含 '+backup.cards.length+' 張字卡、'+backup.messages.length+' 則訊息，確定要取代目前全部資料嗎？')+b('backup','先下載目前的備份','db','soft full')+acts(b('back','取消','','soft')+b('restoreNow','確認取代','','red')),
 
  heart:()=>note('輕點聊天氣泡就能收藏。')+acts(b('chooseFav','製作收藏長圖','photo','soft'))+S.messages.filter(m=>m.fav).reverse().map(m=>msgItem(m)).join(''),
@@ -869,6 +869,8 @@ const actions={
  track:()=>file('audio/*',f=>{if(track)URL.revokeObjectURL($('music').src);track=f;$('music').src=URL.createObjectURL(f);refresh();chrome()}),
  play:async()=>{const a=$('music');if(a.paused)await a.play();else a.pause();refresh();chrome()},
  stop:()=>{let a=$('music');a.pause();URL.revokeObjectURL(a.src);a.removeAttribute('src');track=null;refresh();chrome()},
+ entryChange:async()=>{const a=$('entryNew').value,b=$('entryAgain').value;if(a.length<8)return toast('請至少輸入 8 個字元');if(a!==b)return toast('兩次輸入的密碼不同');await window.starlettersEntryConfig(a);$('entryNew').value='';$('entryAgain').value='';toast('更新檔已產生，發布後才會生效')},
+ entryLock:()=>window.starlettersEntryLock(),
  call:()=>startCall(false)
 }
 document.addEventListener('click',async e=>{
@@ -1044,6 +1046,7 @@ Object.assign(actions,{
 
 
 async function init(){
+ await window.starlettersEntryReady
  let old;try{old=await startDB()}catch{db=null}
  S=old||fresh();prepareRates(S);P=S.p;atmosphere(Date.now(),false)
  if(!old){add('你來了。');add('今晚想聊點什麼？');save()}

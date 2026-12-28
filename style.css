@@ -182,3 +182,16 @@ dialog[data-page=arrivalSettings] textarea{width:100%;resize:vertical;line-heigh
 .dayhead>div:last-child{min-width:0}
 header .who{min-width:0}
 #side .nav{min-height:44px}
+
+/* A minimal entrance screen, entirely separate from the conversation data. */
+#entryGate{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:24px;overflow:auto;background:linear-gradient(150deg,#f5efff,#e2d9f5 55%,#b5a3e0);color:#403855;font-family:var(--ui)}
+.entry-card{width:min(100%,390px);padding:35px 28px 27px;background:#fffc;border:1px solid #fff;border-radius:30px;box-shadow:0 18px 60px #64518a33;text-align:center}
+.entry-card>img{margin:0 auto 20px;border-radius:19px;box-shadow:0 7px 20px #8062bb38}
+.entry-card>h1{font:700 1.65rem var(--ser);letter-spacing:.13em;margin-bottom:10px}
+.entry-card>p{color:#716682;font-size:.92rem;line-height:1.6;margin-bottom:25px}
+#entryForm{display:grid;gap:13px;text-align:left}
+#entryForm>label{font-size:.89rem;color:#615473}
+#entryCode{width:100%;min-height:48px;border:1px solid #d8cce9;border-radius:14px;background:white;padding:11px 13px;font-size:16px;outline-color:#8062bb}
+.entry-remember{display:flex;align-items:center;gap:8px}
+.entry-remember>input{accent-color:#8062bb;min-width:17px;min-height:17px}
+#entryError{color:#a34461;font-size:.87rem;min-height:1.2em;text-align:center}

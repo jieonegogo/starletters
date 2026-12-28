@@ -2,8 +2,20 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#eeeafa"><meta name="robots" content="noindex,nofollow">
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.svg"><link rel="manifest" href="app.webmanifest">
-<title>星間來信</title><link rel="stylesheet" href="style.css"><script defer src="cards.js"></script><script defer src="app.js"></script></head>
-<body><div id="sky"></div><div id="shell">
+<title>星間來信</title><link rel="stylesheet" href="style.css"><script defer src="cards.js"></script><script defer src="entry-config.js"></script><script defer src="entry.js"></script><script defer src="app.js"></script></head>
+<body><div id="sky" hidden></div><div id="entryGate" role="main" aria-labelledby="entryTitle">
+<div class="entry-card">
+<img src="icon.png" alt="" width="62" height="62">
+<h1 id="entryTitle">星間來信</h1>
+<p>輸入專屬入場密碼，開啟今天的相遇。</p>
+<form id="entryForm">
+<label for="entryCode">入場密碼</label>
+<input id="entryCode" type="password" autocomplete="current-password" required maxlength="128">
+<label class="entry-remember"><input id="entryRemember" type="checkbox" checked> 記住此瀏覽器</label>
+<button type="submit" class="primary full">✧　進入星間來信</button>
+<p id="entryError" role="alert"></p>
+</form>
+</div></div><div id="shell" hidden>
 <aside id="side"></aside><div id="veil"></div>
 <main><header id="top"></header>
 <div id="stream"><div id="daily"></div><div id="log" role="log" aria-label="對話"></div><div id="typing" hidden></div></div>
