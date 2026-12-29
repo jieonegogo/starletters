@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-visual">
 <meta name="theme-color" content="#eeeafa"><meta name="robots" content="noindex,nofollow">
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.svg"><link rel="manifest" href="app.webmanifest">
 <title>星間來信</title><link rel="stylesheet" href="style.css"><script defer src="cards.js"></script><script defer src="entry-config.js"></script><script defer src="entry.js"></script><script defer src="app.js"></script></head>
@@ -18,11 +18,12 @@
 </div></div><div id="shell" hidden>
 <aside id="side"></aside><div id="veil"></div>
 <main><header id="top"></header>
-<div id="stream"><div id="daily"></div><div id="log" role="log" aria-label="對話"></div><div id="typing" hidden></div></div>
+<div id="stream"><div id="daily"></div><div id="log" role="log" aria-label="對話"></div><div id="typing" role="status" aria-live="polite" hidden></div></div>
 <div id="dock"><div id="quick"></div><div id="quote" hidden></div>
-<form id="send"><button type="button" data-a="more" aria-label="更多功能"></button><button type="button" data-a="photo" aria-label="傳送相片"></button>
+<form id="send"><button type="button" data-a="call" aria-label="視訊通話"></button><button type="button" data-a="more" aria-label="更多功能"></button><button type="button" data-a="photo" aria-label="傳送相片"></button>
 <textarea id="draft" placeholder="寫下想說的話…" rows="1" maxlength="2500" aria-label="訊息"></textarea>
 <button type="button" data-a="emoji" aria-label="表情"></button><button id="fly" aria-label="傳送"></button></form></div>
+<section id="callPanel" aria-label="通話中" hidden></section>
 </main></div>
 <dialog id="dialog" aria-labelledby="title"><div class="bar"><button id="back" aria-label="返回"></button><h2 id="title"></h2><button id="close" aria-label="關閉"></button></div><section id="content"></section></dialog>
 <div id="toast" role="status" hidden></div><audio id="music" loop></audio>

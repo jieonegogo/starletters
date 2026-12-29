@@ -1,6 +1,6 @@
-const key='starletters-v21'
+const key='starletters-v22'
 self.addEventListener('install',e=>e.waitUntil(caches.open(key).then(c=>c.addAll(['./index.html','./style.css','./app.js','./cards.js','./me.svg','./him.svg','./post.svg','./icon.png','./icon.svg','./sky.webp','./app.webmanifest','./entry.js','./entry-config.js'].map(path=>new Request(path,{cache:'reload'})))).then(()=>self.skipWaiting())))
-self.addEventListener('activate',e=>e.waitUntil(Promise.all([caches.delete('starletters-v20'),caches.delete('starletters-v11'),caches.delete('letter-rates-2'),self.clients.claim()])))
+self.addEventListener('activate',e=>e.waitUntil(Promise.all([caches.delete('starletters-v21'),caches.delete('starletters-v20'),caches.delete('starletters-v11'),caches.delete('letter-rates-2'),self.clients.claim()])))
 self.addEventListener('fetch',e=>{
  const r=e.request
  if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return

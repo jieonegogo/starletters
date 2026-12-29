@@ -16,7 +16,7 @@ lock:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
 send:'M21 3 3 10l8 3 3 8 7-18Zm0 0L11 13',more:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7 12h10m-5-5v10',
 emoji:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM8 14q4 5 8 0M9 9v1m6-1v1',
 photo:'M3 4h18v16H3zM3 17l5-5 5 5 4-4 4 4M17 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
-call:'M2 6h13v12H2zM15 10l7-4v12l-7-4',down:'M6 9l6 6 6-6',close:'M6 6l12 12M6 18 18 6',back:'M15 5l-7 7 7 7',
+call:'M2 6h13v12H2zM15 10l7-4v12l-7-4',expand:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5',shrink:'M3 8h5V3m13 5h-5V3M3 16h5v5m13-5h-5v5',minimize:'M5 12h14',hang:'M3 16v-4q9-8 18 0v4l-5 1v-4q-4-2-8 0v4z',down:'M6 9l6 6 6-6',close:'M6 6l12 12M6 18 18 6',back:'M15 5l-7 7 7 7',
 cloud:'M7 18a5 5 0 1 1 1-10 6 6 0 0 1 11 4 3 3 0 1 1 0 6Z',
 moon:'M20 15A9 9 0 0 1 9 3 9.4 9.4 0 1 0 20 15Zm-3-13v7m-3.5-3.5h7',
 edit:'M4 16 17 3l4 4L8 20l-5 1ZM14 6l4 4',del:'M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7',
@@ -33,6 +33,16 @@ const rand=a=>a[Math.floor(Math.random()*a.length)],uid=()=>Date.now().toString(
 const day=(t=Date.now())=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
 const dateIndex=(date=day())=>Math.floor(Date.parse(date)/86400000)
 const starter=()=>Object.entries(pools).flatMap(([g,v])=>v.split('|').map(t=>({g,t,id:uid(),built:true})))
+function installCardPack22(s){
+ if(s.cardPack22===true)return
+ const known=new Set(s.cards.map(c=>c.t))
+ let n=0
+ for(const [g,v] of Object.entries(extraPools22))for(const t of v.split('|')){
+  if(!known.has(t)){s.cards.push({g,t,id:uid(),built:true});known.add(t);n++}
+ }
+ s.cardPack22=true
+ return n
+}
 const themes=[['月光銀紫','#8062bb','#eae3fc','#8461bd','#ffffff',''],['櫻花暮色','#ad597e','#fce4ef','#bb6189','#fff5f8','hue-rotate(55deg) brightness(1.13)'],['深海星夜','#465995','#e0e8ff','#485899','#eff4ff','hue-rotate(-33deg) brightness(.65)'],['晨霧天藍','#5176ac','#e1edff','#527ab0','#ffffff','hue-rotate(-28deg) brightness(1.25)']]
 const patDefaults={patOut:'{我} 拍了拍 {對方} 的肩膀',patIn:'{對方} 拍了拍 {我} 的頭',markOut:'✦',markIn:'✦'}
 function daily(){
@@ -95,7 +105,7 @@ async function initOffline(){
   const check=async()=>{
    try{
     if(!navigator.serviceWorker.controller)return status('請在連線時重開一次以完成離線設定')
-    const name='starletters-v21'
+    const name='starletters-v22'
     if(!(await caches.keys()).includes(name))return status('新版離線資料尚未就緒，請保持連線並重開')
     const c=await caches.open(name)
     const assets=await Promise.all(['./index.html','./app.js','./style.css','./cards.js','./sky.webp','./entry.js','./entry-config.js'].map(k=>c.match(k)))
@@ -241,7 +251,9 @@ function upgrade(s){
  const p=s.p
  for(const [k,d] of Object.entries(extraDefaults))if(typeof p[k]!==typeof d)p[k]=d
  for(const k in bgNames)if(!goodPic(p[k]))p[k]=''
- for(const k of ['gallery','myStickers'])s[k]=Array.isArray(s[k])?s[k].filter(goodPic):k==='myStickers'?[...s.stickers]:[]
+ s.gallery=Array.isArray(s.gallery)?s.gallery.filter(goodPic):[]
+ s.stickers=[...new Set([...(s.stickers||[]),...(Array.isArray(s.myStickers)?s.myStickers:[])].filter(goodPic))]
+ delete s.myStickers
  if(!s.galleryMigrated){
   for(const k in bgNames){
    const src=goodPic(p.frames?.[k]?.source)?p.frames[k].source:p[k]
@@ -336,10 +348,15 @@ function stamp(t){return new Date(t).toLocaleTimeString('en-US',{hour12:P.time.s
 function src(k){return P[k+'Pic']|| (k==='you'?'him.svg':'me.svg')}
 function avatar(k,id=S.activeID){return `<img class="avatar" src="${esc(k==="you"&&person(id)?.pic||src(k))}" alt="">`}
 function dark(hex){return parseInt(hex.slice(1,3),16)*.299+parseInt(hex.slice(3,5),16)*.587+parseInt(hex.slice(5,7),16)*.114<151?'#fff':'#382f51'}
+function bubbleColor(hex,alpha){
+ const color=/^#[0-9a-f]{6}$/i.test(hex)?hex:'#ffffff'
+ const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16))
+ return `rgba(${rgb.join(',')},${Math.max(0,Math.min(100,Number(alpha)||0))/100})`
+}
 function paint(){
  document.body.classList.toggle('glass',P.glass)
  document.body.classList.toggle('night',P.night==='夜晚'||P.night==='跟隨系統'&&matchMedia('(prefers-color-scheme: dark)').matches);const root=document.documentElement,t=themes[P.theme]||themes[0];document.title=P.name;
- for(const [k,v] of Object.entries({a:t[1],li:t[2],font:P.font==='宋體'?'var(--ser)':P.font==='圓體'?'"Yuanti TC","Hiragino Maru Gothic ProN",system-ui':'var(--ui)',sent:P.sent,got:P.got,sentink:dark(P.sent),gotink:dark(P.got),alpha:P.alpha+'%',radius:P.radius+'px',size:P.size+'px'}))root.style.setProperty('--'+k,v)
+ for(const [k,v] of Object.entries({a:t[1],li:t[2],font:P.font==='宋體'?'var(--ser)':P.font==='圓體'?'"Yuanti TC","Hiragino Maru Gothic ProN",system-ui':'var(--ui)',sent:P.sent,got:P.got,gotbg:bubbleColor(P.got,P.alpha),sentink:dark(P.sent),gotink:dark(P.got),alpha:P.alpha+'%',radius:P.radius+'px',size:P.size+'px'}))root.style.setProperty('--'+k,v)
  $('sky').style.backgroundImage=P.wall?'url("'+P.wall+'")':'url(sky.webp)'
  $('sky').style.backgroundPosition=P.wall&&P.frames.wall?'center':''
  $('sky').style.filter=(P.wall?'':t[5])+' blur('+P.blur+'px) brightness('+P.light+'%)'
@@ -353,6 +370,11 @@ function chrome(){
  $('top').innerHTML=ib('menu','選單','menu','','mobile')+`<button class="identity" data-a="profile">${avatar('you')}<div class="who">${esc(whoName())}<small id="status">${esc(S.statusText)}</small></div></button><div class="fill"></div><button class="mode" data-a="mode">${ic('cards',18)}${esc(P.mode).slice(0,24)}${ic('down',15)}</button>`+(P.showCall?ib('call','模擬通話','call','','wide'):'')+ib('look','外觀設定','palette','','wide')+ib('settings','聊天設定','gear','','plain')
  $('quick').innerHTML=(P.manual?b('speak','說話','chat','speak'):'')+(P.immersive?b('unhide','顯示頂欄','menu'):'')+(track?b('music',$('music').paused?'播放音樂':'音樂播放中','music'):'')+(P.slim?'':b('cards','字卡庫','cards')+b('tap','拍一拍','tap')+b('mode',P.manual?'手動回覆':'自動回覆','star'))
  $('send').querySelector('[data-a=photo]').hidden=P.slim
+ $('send').querySelector('[data-a=call]').hidden=!P.showCall
+ if(callState){
+  if(!P.showCall)endCall()
+  else setCallBackground()
+ }
 }
 const holidays={'01-01':'新年快樂','02-14':'情人節快樂','12-25':'聖誕快樂','12-31':'一起跨年'}
 function dailyInfo(d=day()){
@@ -381,7 +403,23 @@ function chat(bottom=false){
  const scroll=()=>stream.scrollTop=stream.scrollHeight
  if(bottom||near){scroll();for(const im of $('log').querySelectorAll('img'))im.onload=()=>{if(im.parentNode.classList.contains('bubble'))scroll()}}else stream.scrollTop=old
 }
-function render(){paint();chrome();daily();chat(true)}
+function render(){paint();chrome();daily();chat(true);showTyping()}
+let typingSnapshot=[]
+function showTyping(job=S.pending[0],now=Date.now()){
+ const active=!!job&&P.typing&&!job.skip&&job.at-now<3500
+ const indicator=$('typing'),status=$('status')
+ if(status)status.textContent=active?P.writing:S.statusText
+ if(!active){indicator.hidden=true;return}
+ const name=whoName(),message=P.writing||'正在輸入…'
+ const snapshot=[name,message,P.showAvatar,person(S.activeID)?.pic||src('you')]
+ if(!indicator.hidden&&snapshot.every((v,i)=>v===typingSnapshot[i]))return
+ typingSnapshot=snapshot
+ const markup=`${P.showAvatar?avatar('you'):''}<span>${esc(name)} ${esc(message)}</span><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>`
+ // Only follow a new typing indicator if the reader is already at the bottom.
+ const stream=$('stream'),near=stream.scrollHeight-stream.scrollTop-stream.clientHeight<110
+ indicator.innerHTML=markup;indicator.hidden=false
+ if(near)stream.scrollTop=stream.scrollHeight
+}
 const audioContext=()=>{try{tone??=new (window.AudioContext||window.webkitAudioContext)();if(tone.state==='suspended')tone.resume()}catch{}}
 function beep(type,preview=false){
  if(!P.audio&&!preview)return
@@ -413,6 +451,7 @@ function rebalance(r,k,v,anchor){
 }
 function prepareRates(s){
  upgrade(s)
+ installCardPack22(s)
  const p=s.p, old=p.rates
  for(const k of Object.keys(patDefaults))if(typeof p[k]!=='string')p[k]=patDefaults[k]
  p.onceDaily=p.onceDaily===true
@@ -493,19 +532,62 @@ function atmosphere(now,allowCalls=true){
   planStatus(now);dirty=true
  }
  if(!S.nextCall){planCall(now);dirty=true}
- if(allowCalls&&now>=S.nextCall&&!dialog.open&&!document.hidden&&!S.pending.length&&document.activeElement!==$('draft')){
+ if(allowCalls&&now>=S.nextCall&&!callState&&!dialog.open&&!document.hidden&&!S.pending.length&&document.activeElement!==$('draft')){
   planCall(now);dirty=true
   if(P.showCall&&pct(P.rates.incoming)&&pool().length){beep('incoming');show('ring')}
  }
  if(dirty){save();daily()}
 }
+let callState=null
+function setCallBackground(){
+ const panel=$('callPanel')
+ panel.style.backgroundImage=P.callPic?'linear-gradient(180deg,#17162e70,#17162ed9),url("'+P.callPic+'")':''
+}
+function callClock(ms){
+ const n=Math.max(0,Math.floor(ms/1000))
+ return (n>=3600?pad(Math.floor(n/3600))+':':'')+pad(Math.floor(n/60)%60)+':'+pad(n%60)
+}
+function tickCall(now=Date.now()){
+ if(!callState)return
+ const clock=$('callClock'),line=$('callCaption')
+ if(clock)clock.textContent=callClock(now-callState.started)
+ if(now>=callState.next){
+  callState.line=randomCard()?.t||''
+  callState.next=now+6000
+  if(line)line.textContent=callState.line
+ }
+}
+function drawCall(){
+ const panel=$('callPanel'),c=callState
+ if(!c){panel.hidden=true;panel.innerHTML='';return}
+ panel.className='call-panel '+c.size
+ panel.hidden=false
+ setCallBackground()
+ const clock='<span class="call-clock"><i></i><span id="callClock">'+callClock(Date.now()-c.started)+'</span></span>'
+ const image='<img class="call-avatar" src="'+esc(c.pic)+'" alt="">'
+ const end=ib('callEnd','結束通話','hang','','call-end')
+ if(c.size==='chip'){
+  panel.innerHTML='<button class="call-chip-main" data-a="callFloat" aria-label="展開通話">'+image+clock+'</button>'+end
+ }else{
+  panel.innerHTML='<div class="call-bar">'+clock+'<div class="call-controls">'+ib(c.size==='full'?'callFloat':'callFull',c.size==='full'?'縮小為浮窗':'放大通話',c.size==='full'?'shrink':'expand','','call-control')+ib('callMini','最小化','minimize','','call-control')+'</div></div><div class="call-person">'+image+'<strong>'+esc(c.name)+'</strong><div class="call-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div><p id="callCaption">'+esc(c.line)+'</p><div class="call-bottom">'+end+'</div>'
+ }
+}
+function setCallSize(size){if(!callState)return;if(size==='full')$('draft').blur();callState.size=size;drawCall()}
+function endCall(){
+ clearInterval(callTimer);callTimer=null;callState=null;drawCall()
+ if(S&&P){planCall(Date.now());save()}
+}
 function startCall(incoming){
+ if(callState){setCallSize('full');return}
+ if(!P.showCall)return
  if(!pool().length)return toast('請先選擇有字卡的模式')
  if(!incoming&&pct(P.rates.hang)){show('hangup');return}
- callText=randomCard().t
- if(incoming){close();planCall(Date.now());save()}
- show('call')
- callTimer=setInterval(()=>{if($('callLine'))$('callLine').textContent=randomCard()?.t||''},6000)
+ if(dialog.open)close()
+ $('draft').blur()
+ const now=Date.now()
+ callState={started:now,next:now+6000,line:randomCard()?.t||'',name:whoName(),pic:person(S.activeID)?.pic||src('you'),size:'full'}
+ planCall(now);save();drawCall()
+ clearInterval(callTimer);callTimer=setInterval(tickCall,1000)
 }
 
 function send(t,photo='',tap=false){
@@ -539,23 +621,21 @@ function pulse(){
  }else if(!job&&P.auto&&now-lastActive>=60000*P.interval&&!$('dialog').open){
   lastActive=now;if(pool().length){S.pending.push({id:'proactive',at:now,first:true,extra:burst(P.rates)-1});save()}
  }
- const typing=!!job&&P.typing&&!job.skip&&job.at-now<3500
- $('status').textContent=typing?P.writing:S.statusText
+ showTyping(job,now)
 }
 $('send').onsubmit=e=>{e.preventDefault();audioContext();const d=$('draft');if(d.value.trim()&&send(d.value.trim())){clearTimeout(draftTimer);draftTimer=null;S.draft=d.value='';save();d.style.height='';d.focus()}}
 let draftTimer
 $('draft').oninput=e=>{let d=e.target;S.draft=d.value;clearTimeout(draftTimer);draftTimer=setTimeout(()=>{draftTimer=null;save()},450);d.style.height='auto';d.style.height=d.scrollHeight+'px'}
 $('draft').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();$('send').requestSubmit()}}
 
-const titles={entrySettings:'入場密碼',patSettings:'拍一拍設定',crop:'調整圖片',rates:'機率設定',identities:'對方的形象',moods:'心情日曆',ring:'模擬來電',hangup:'模擬通話',mode:'回覆模式',cards:'我的字卡',edit:'編輯字卡',new:'新增字卡',import:'批次匯入',review:'確認匯入',heart:'心動收藏',message:'訊息選單',letter:'今日來信',mail:'星間信箱',read:'讀信',compose:'寄給未來',tools:'星光工具箱',days:'重要日',diary:'心情手帳',settings:'聊天設定',look:'外觀設定',data:'匯入與備份',stats:'聊天統計',choice:'幫我抉擇',luck:'今日星籤',music:'音樂播放器',call:'模擬通話',emoji:'表情與貼圖',more:'更多功能',image:'儲存圖片',profile:'暱稱與頭像',restore:'還原完整備份',settingsClip:'音效',choose:'選取對話',detail:'來信內容',saved:'主題收藏',group:'管理分組'}
-let historyStack=[],candidate=[],backup,editID='',batchText='',batchGroup='',imageURL='',currentLetter=null,decision='',callText='',pickedGroup='',draftAnswer='',editReturn=0
+const titles={entrySettings:'入場密碼',patSettings:'拍一拍設定',crop:'調整圖片',rates:'機率設定',identities:'對方的形象',moods:'心情日曆',ring:'模擬來電',hangup:'模擬通話',mode:'回覆模式',cards:'我的字卡',edit:'編輯字卡',new:'新增字卡',import:'批次匯入',review:'確認匯入',heart:'心動收藏',message:'訊息選單',letter:'今日來信',mail:'星間信箱',read:'讀信',compose:'寄給未來',tools:'星光工具箱',days:'重要日',diary:'心情手帳',settings:'聊天設定',look:'外觀設定',data:'匯入與備份',stats:'聊天統計',choice:'幫我抉擇',luck:'今日星籤',music:'音樂播放器',call:'視訊通話',emoji:'表情與貼圖',more:'更多功能',image:'儲存圖片',profile:'暱稱與頭像',restore:'還原完整備份',settingsClip:'音效',choose:'選取對話',detail:'來信內容',saved:'主題收藏',group:'管理分組'}
+let historyStack=[],candidate=[],backup,editID='',batchText='',batchGroup='',imageURL='',currentLetter=null,decision='',pickedGroup='',draftAnswer='',editReturn=0
 const content=$('content'),dialog=$('dialog')
-function close(){crop=null;dialog.close();historyStack=[];here='';clearInterval(callTimer);chrome()}
+function close(){crop=null;dialog.close();historyStack=[];here='';chrome()}
 function back(){if(!historyStack.length)return close();const [name,y]=historyStack.pop();show(name,false);dialog.scrollTop=y}
-$('back').onclick=back;$('close').onclick=close;dialog.oncancel=()=>{crop=null;clearInterval(callTimer);here='';historyStack=[];chrome()}
+$('back').onclick=back;$('close').onclick=close;dialog.oncancel=()=>{crop=null;here='';historyStack=[];chrome()}
 function show(name,push=true){
  if(dialog.open&&here&&here!==name&&push)historyStack.push([here,dialog.scrollTop])
- if(name!=='call')clearInterval(callTimer)
  if(name!=='crop')crop=null
  if(name!=='arrival')clearTimeout(arrivalTimer)
  dialog.dataset.page=name
@@ -565,7 +645,6 @@ function show(name,push=true){
  if(name==='patSettings')previewPat()
  if(name==='crop')bindCrop()
  if(name==='cards')listCards()
- if(name==='call'){$('callLine').textContent=callText}
 }
 function refresh(){const y=dialog.scrollTop;show(here,false);dialog.scrollTop=y}
 function options(arr,v){return arr.map(x=>`<option ${x===v?'selected':''} value="${esc(x)}">${esc(x)}</option>`).join('')}
@@ -612,7 +691,7 @@ function rateContent(){
  (P.randomQuote?control('cite','引用機率','%','每則字卡獨立抽取，隨機引用你最近十則訊息之一。'):''))
  if(rateTab==='互動')return section('拍一拍與貼圖','tap',
  control('pat','對方拍一拍','%','每輪回覆判斷一次。')+
- control('sticker','附上貼圖','%',S.stickers.length?'每則字卡各抽一次，從對方的貼圖庫隨機選。':'貼圖庫還是空的，加入圖片後生效。')+b('otherStickers','管理對方的貼圖','photo','soft full'))+
+ control('sticker','附上貼圖','%',S.stickers.length?'每則字卡各抽一次，從共用貼圖庫隨機選。':'貼圖庫還是空的，加入圖片後生效。')+b('otherStickers','管理對方的貼圖','photo','soft full'))+
  section('Emoji','emoji',control('emoji','附上 Emoji','%','每則字卡各抽一次，從已啟用的「表情」組抽取。')+
  toggle('mix','混合模式','開啟時附在文字前後，關閉時單獨發送。圖片卡一律分開傳送。')+
  control('before','混合時放在前面')+'<small id="afterEmoji">放在後面 '+(100-r.before)+'%</small>')+
@@ -676,7 +755,7 @@ function settings(){
  const list=['功能','節奏','音效','顯示','暱稱']
  let s='<div class="tabs">'+list.map(t=>b('tab',t,'',t===tab?'on':'',t)).join('')+'</div>'
  s+=item('rates','機率設定','chart')+item('entrySettings','入場密碼','lock')
- if(tab==='功能')return s+item('arrivalSettings','開場與狀態字卡','star')+item('patSettings','拍一拍設定','tap')+manualSwitch()+toggle('randomQuote','對方引用我的訊息','有機會隨機引用你最近十則訊息之一。')+toggle('join','連句','隨機合併兩張文字卡。')+toggle('quote','引用回覆','輕點任一訊息可選擇引用、收藏或刪除。')+toggle('receipt','已讀回執')+(P.receipt?select('mark','已讀樣式',['圖形','文字']):'')+toggle('readOnly','偶爾已讀不回','開啟後每次有 '+P.rates.skip+'% 機會略過回覆。')+toggle('typing','正在輸入')+field('writing','輸入中提示文字')+select('time','訊息時間',['24 小時','24 小時含秒','12 小時','12 小時含秒','隱藏'])+toggle('showCall','模擬通話','純文字模擬，不會使用相機與麥克風。')
+ if(tab==='功能')return s+item('arrivalSettings','開場與狀態字卡','star')+item('patSettings','拍一拍設定','tap')+manualSwitch()+toggle('randomQuote','對方引用我的訊息','有機會隨機引用你最近十則訊息之一。')+toggle('join','連句','隨機合併兩張文字卡。')+toggle('quote','引用回覆','長按聊天氣泡直接引用；輕點仍可開啟訊息選單。')+toggle('receipt','已讀回執')+(P.receipt?select('mark','已讀樣式',['圖形','文字']):'')+toggle('readOnly','偶爾已讀不回','開啟後每次有 '+P.rates.skip+'% 機會略過回覆。')+toggle('typing','正在輸入')+field('writing','輸入中提示文字')+select('time','訊息時間',['24 小時','24 小時含秒','12 小時','12 小時含秒','隱藏'])+toggle('showCall','模擬通話','純文字模擬，不會使用相機與麥克風。')
  if(tab==='節奏')return s+range('lo','最短等待',0,60,' 秒')+range('hi','最長等待',0,120,' 秒')+toggle('auto','主動傳來消息','網頁開啟且正在聊天畫面時生效。')+(P.auto?range('interval','閒置多久後開始',1,120,' 分鐘'):'')+toggle('mix','混合模式','附加的 Emoji 與文字一起發送。')
  if(tab==='音效')return s+toggle('audio','訊息提示音')+range('volume','音量',0,100,'%')+['out','incoming','tap'].map((k,i)=>box(select(k,['送出訊息','收到訊息','拍一拍'][i],['水滴','輕敲','星光'])+row(b('test','試聽','music','soft',k)+b('clip','本機音效','','soft',k)+(P[k+'Clip']?b('clearPic','移除自訂','','red',k+'Clip'):'')))).join('')
  if(tab==='顯示')return s+select('night','介面明暗',['白天','夜晚','跟隨系統'])+item('arrivalSettings','開場與狀態字卡','star')+toggle('intro','開站時顯示開場頁')+(P.intro?toggle('onceDaily','每天只彈出一次','關閉時，每次重新開啟網頁都會顯示。'):'')+item('letter','預覽今日來信','mail')+toggle('immersive','沉浸模式','隱藏聊天頂欄')+toggle('slim','收起底部工具列')+toggle('showAvatar','顯示雙方頭像')+b('look','外觀設定','palette','soft full')
@@ -716,7 +795,7 @@ const pages={entrySettings:()=>note('入場密碼適用於每個訪客；記住�
  read:()=>box(note(currentLetter.date)+'<p>'+esc(currentLetter.t)+'</p>'),
  letter:()=>letterPage(day()),detail:()=>letterPage(currentLetter),
  music:()=>note('從手機選一個音檔，留在這個網頁中播放。重新整理後需重選。')+acts(b('track','選擇音檔','music','soft'))+(track?box(esc(track.name)+acts(b('play',$('music').paused?'播放':'暫停','','primary')+b('stop','移除','','soft'))):''),
- call:()=>'<div class="call">'+avatar('you')+'<h2>'+esc(whoName())+'</h2><small>文字模擬 · 不會開啟鏡頭</small><p id="callLine"></p>'+b('chat','結束通話','','red')+'</div>'
+
 }
 function msgItem(m,check=false){
  let msg='<span class="fill"><small>'+esc(m.mine?P.me:P.you)+' · '+day(m.at)+'</small>'+esc(m.t)+'</span>'
@@ -793,7 +872,7 @@ function tidyGroup(a,g){
  for(const z of [P.groups,P.hideGroups,S.custom]){let n=z.indexOf(a);if(n>=0)z.splice(n,1,...(g==='未分組'||z.includes(g)?[]:[g]))}
  if(P.mode===a)P.mode=g;if(group===a)group=g
 }
-function restoreData(obj){S=obj;prepareRates(S);P=S.p;atmosphere(Date.now());view=65;lastActive=Date.now();quoted='';$('quote').hidden=true;$('draft').value=S.draft;find=group='';kind='全部';close();update()}
+function restoreData(obj){if(callState)endCall();S=obj;prepareRates(S);P=S.p;atmosphere(Date.now());view=65;lastActive=Date.now();quoted='';$('quote').hidden=true;$('draft').value=S.draft;find=group='';kind='全部';close();update()}
 const actions={
  resetRates,rateTab:i=>{rateTab=i;show('rates')},answerCall:()=>startCall(true),
  addID:()=>{const name=prompt('新增形象的暱稱')?.trim();if(name){S.identities.push({id:uid(),name:name.slice(0,20),pic:''});update()}},
@@ -841,7 +920,7 @@ const actions={
  adjustPic:i=>startCrop(i),applyCrop,resetCrop:()=>setView(1,.5,.5),fitCrop:()=>setView(crop.min,.5,.5),
  clearPic:i=>{P[i]='';P.frames={...P.frames};delete P.frames[i];update()},photo:()=>photo(v=>{close();send('相片',v)}),
  message:i=>{slot=i;show('message')},favorite:()=>{let m=S.messages.find(m=>m.id===slot);m.fav=!m.fav;save();chat();back();toast(m.fav?'已收藏':'已取消收藏')},
- reply:()=>{quoted=S.messages.find(m=>m.id===slot).t;close();$('quote').hidden=false;$('quote').innerHTML='<span class="fill">'+esc(quoted)+'</span>'+ib('unquote','取消引用','close');$('draft').focus()},
+ reply:()=>quoteMessage(slot),
  unquote:()=>{quoted='';$('quote').hidden=true},
  remove:()=>{if(confirm('刪除這則訊息嗎？')){S.messages=S.messages.filter(m=>m.id!==slot);S.pending=S.pending.filter(j=>j.id!==slot);save();chat();back()}},
  copy:async()=>{let t=S.messages.find(m=>m.id===slot).t;try{await navigator.clipboard.writeText(t);toast('文字已複製')}catch{prompt('長按複製',t)}},
@@ -871,11 +950,46 @@ const actions={
  stop:()=>{let a=$('music');a.pause();URL.revokeObjectURL(a.src);a.removeAttribute('src');track=null;refresh();chrome()},
  entryChange:async()=>{const a=$('entryNew').value,b=$('entryAgain').value;if(a.length<8)return toast('請至少輸入 8 個字元');if(a!==b)return toast('兩次輸入的密碼不同');await window.starlettersEntryConfig(a);$('entryNew').value='';$('entryAgain').value='';toast('更新檔已產生，發布後才會生效')},
  entryLock:()=>window.starlettersEntryLock(),
- call:()=>startCall(false)
+ call:()=>startCall(false),callFull:()=>setCallSize('full'),callFloat:()=>setCallSize('float'),callMini:()=>setCallSize('chip'),callEnd:endCall
 }
+function quoteMessage(id){
+ const m=S.messages.find(m=>m.id===id)
+ if(!P.quote||!m)return
+ quoted=m.t
+ if(dialog.open)close()
+ $('quote').hidden=false
+ $('quote').innerHTML='<span class="fill">'+esc(quoted)+'</span>'+ib('unquote','取消引用','close')
+ $('draft').focus()
+}
+// Release a stationary long press to keep iOS keyboard focus within the gesture.
+// A tap still opens the existing message menu; movement or scrolling cancels a hold.
+let press=null,skipMessageClick=null
+$('log').addEventListener('pointerdown',e=>{
+ skipMessageClick=null
+ if(press){press=null;return}
+ const el=e.target.closest('.bubble[data-a="message"]')
+ if(!P?.quote||!el||!e.isPrimary||e.button!==0)return
+ press={pointer:e.pointerId,el,x:e.clientX,y:e.clientY,start:performance.now()}
+})
+document.addEventListener('pointermove',e=>{
+ if(press?.pointer===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>12)press=null
+},{passive:true})
+document.addEventListener('pointercancel',e=>{if(press?.pointer===e.pointerId)press=null})
+$('stream').addEventListener('scroll',()=>{press=null},{passive:true})
+$('log').addEventListener('contextmenu',e=>{if(P?.quote&&e.target.closest('.bubble'))e.preventDefault()})
+document.addEventListener('pointerup',e=>{
+ if(press?.pointer!==e.pointerId)return
+ const {el,start,x,y}=press;press=null
+ if(!P?.quote||performance.now()-start<500||Math.hypot(e.clientX-x,e.clientY-y)>12||!el.isConnected)return
+ if(!el.contains(document.elementFromPoint(e.clientX,e.clientY)))return
+ skipMessageClick=el.dataset.i
+ quoteMessage(skipMessageClick)
+})
 document.addEventListener('click',async e=>{
  const el=e.target.closest('[data-a]');if(!el||!P)return
- const {a,i}=el.dataset;document.body.classList.remove('opened');audioContext()
+ const {a,i}=el.dataset
+ if(a==='message'&&skipMessageClick===i){skipMessageClick=null;return}
+ skipMessageClick=null;document.body.classList.remove('opened');audioContext()
  try{if(Object.hasOwn(actions,a))await actions[a](i);else if(Object.hasOwn(pages,a))show(a)}catch(err){toast('未完成，'+err.message)}
 })
 $('veil').onclick=()=>document.body.classList.remove('opened')
@@ -931,7 +1045,7 @@ async function longImage(){
  imageURL=c.toDataURL();if(imageURL==='data:,')return toast('請減少訊息數量再試試');show('image')
 }
 
-// Two independent sticker collections, actions and search
+// Shared stickers
 let tray='myStickers',managing=false,marked=new Set(),searchWord=''
 function openTray(key){
  tray=key;marked.clear();managing=false;show('emoji')
@@ -944,15 +1058,15 @@ function stickerPage(){
   '<h3>快捷動作</h3>'+taps.map((v,i)=>'<div class="row">'+b('quickTap',patText(true,v),'star','item fill',v)+(i?ib('editTap','編輯動作','edit',v)+ib('removeTap','刪除動作','del',v):'')+'</div>').join('')+item('patSettings','雙方拍一拍設定','gear')
  }
  if(tray==='faces')return tabs+'<div class="strip emoji">'+P.faces.split(/\s+/).filter(Boolean).map(e=>b('insert',e,'','',e)).join('')+'</div>'+b('editFaces','編輯 Emoji','edit','soft full')
- const pics=S[tray],mine=tray==='myStickers'
+ const pics=S.stickers,mine=tray==='myStickers'
  return tabs+'<div class="trayTop"><span>'+pics.length+' 張</span>'+b('addPics','新增','more','primary small')+b('managePics',managing?'完成':'管理','','soft small')+'</div>'+
- note(mine?'點一下送出。這裡的貼圖只供你使用。':'此庫供對方隨機回覆。點一下預覽，每張字卡附圖機率 '+P.rates.sticker+'%。')+
+ note(mine?'共用貼圖，點一下送出。對方也能隨機使用。':'共用貼圖，點一下預覽。每張字卡附圖機率 '+P.rates.sticker+'%。')+
  (managing?acts(b('markAll','全選','','soft')+b('removePics','刪除 '+marked.size,'','red')):'')+
- (pics.length?'<div class="sheet">'+pics.map((v,i)=>'<button data-a="pickPic" data-i="'+i+'" class="'+(marked.has(i)?'chosen':'')+'"><img loading="lazy" alt="貼圖 '+(i+1)+'" src="'+v+'"></button>').join('')+'</div>':'<div class="emptyArt">'+ic('emoji',36)+'<p>還沒有專屬貼圖</p>可一次選多張圖片或 GIF</div>')+
+ (pics.length?'<div class="sheet">'+pics.map((v,i)=>'<button data-a="pickPic" data-i="'+i+'" class="'+(marked.has(i)?'chosen':'')+'"><img loading="lazy" alt="貼圖 '+(i+1)+'" src="'+v+'"></button>').join('')+'</div>':'<div class="emptyArt">'+ic('emoji',36)+'<p>還沒有共用貼圖</p>可一次選多張圖片或 GIF</div>')+
  acts(b('importPics','匯入貼圖庫','','soft')+b('exportPics','匯出貼圖庫','','soft'))+(!mine?item('rates','調整附圖機率','chart'):'')
 }
 function addPics(){
- const el=document.createElement('input'),key=tray,owner=S
+ const el=document.createElement('input'),key='stickers',owner=S
  el.type='file';el.multiple=true;el.accept='image/*'
  el.onchange=async()=>{
   let count=0,bad=0
@@ -997,7 +1111,7 @@ function statsMore(){
 Object.assign(titles,{today:'今日狀態',arrival:'載入中',arrivalSettings:'開場與狀態字卡',gallery:'背景圖庫',searchPage:'搜尋對話',seeSticker:'貼圖預覽',stats:'星間回憶錄'})
 let stickerIndex=0
 Object.assign(pages,{arrivalSettings,arrival:arrivalPage,today:todayPage,emoji:stickerPage,gallery:galleryPage,searchPage,
- seeSticker:()=>'<img class="largeSticker" alt="對方的貼圖" src="'+S.stickers[stickerIndex]+'">'+acts(b('sharePic','複製到我的貼圖','','soft')+b('stickerCard','加入字卡','','primary',stickerIndex))
+ seeSticker:()=>'<img class="largeSticker" alt="對方的貼圖" src="'+S.stickers[stickerIndex]+'">'+acts(b('sharePic','送出貼圖','','soft')+b('stickerCard','加入字卡','','primary',stickerIndex))
 })
 Object.assign(actions,{
  today:()=>{clearTimeout(arrivalTimer);drawToday();show('today',here!=='arrival')},
@@ -1010,17 +1124,17 @@ Object.assign(actions,{
  dropBG:i=>{if(confirm('從圖庫移除這張照片？')){S.gallery.splice(i,1);save();refresh()}},
  emoji:()=>openTray('myStickers'),tap:()=>openTray('tap'),otherStickers:()=>openTray('stickers'),switchTray:openTray,
  addPics,managePics:()=>{managing=!managing;marked.clear();refresh()},
- markAll:()=>{marked=new Set(S[tray].map((_,i)=>i));refresh()},
- removePics:()=>{if(marked.size&&confirm('移除選取的 '+marked.size+' 張貼圖？')){S[tray]=S[tray].filter((_,i)=>!marked.has(i));marked.clear();save();refresh()}},
+ markAll:()=>{marked=new Set(S.stickers.map((_,i)=>i));refresh()},
+ removePics:()=>{if(marked.size&&confirm('從雙方共用庫移除選取的 '+marked.size+' 張貼圖？')){S.stickers=S.stickers.filter((_,i)=>!marked.has(i));marked.clear();save();refresh()}},
  pickPic:i=>{
   if(managing){if(marked.has(+i))marked.delete(+i);else marked.add(+i);refresh();return}
-  if(tray==='myStickers'){close();send('貼圖',S.myStickers[i])}
+  if(tray==='myStickers'){close();send('貼圖',S.stickers[i])}
   else{stickerIndex=+i;show('seeSticker')}
  },
- sharePic:()=>{const v=S.stickers[stickerIndex];if(!S.myStickers.includes(v))S.myStickers.push(v);save();back();toast('已加入我的貼圖')},
- exportPics:()=>download({stickers:S[tray]},tray==='stickers'?'對方貼圖':'我的貼圖'),
+ sharePic:()=>{close();send('貼圖',S.stickers[stickerIndex])},
+ exportPics:()=>download({stickers:S.stickers},'共用貼圖'),
  importPics:()=>{
-  const key=tray
+  const key='stickers'
   file('.json',async f=>{
    const raw=JSON.parse(await f.text()),arr=Array.isArray(raw)?raw:raw.stickers
    if(!Array.isArray(arr)||!arr.every(goodPic))throw Error('請選擇貼圖庫 JSON 檔案')
@@ -1045,19 +1159,50 @@ Object.assign(actions,{
 })
 
 
+// Size the application once to the visible viewport. Preserve the reader's position
+// unless they were already following the latest messages. No second keyboard inset.
+function installViewport(){
+ const vv=window.visualViewport, shell=$('shell'),stream=$('stream'),sky=$('sky')
+ let frame=0,settle=0,largest=0,orientation=screen.orientation?.type||String(window.orientation)
+ const adjust=()=>{
+  frame=0
+  if(vv&&Math.abs(vv.scale-1)>.02)return
+  const width=vv?.width||window.innerWidth,height=vv?.height||window.innerHeight
+  if(!height||!width)return
+  const current=screen.orientation?.type||String(window.orientation)
+  if(current!==orientation){largest=0;orientation=current}
+  largest=Math.max(largest,height,window.innerHeight)
+  const editing=document.activeElement===$('draft')
+  const keyboard=editing&&largest-height>110
+  const wasNear=stream.scrollHeight-stream.scrollTop-stream.clientHeight<130
+  document.body.classList.toggle('keyboard-open',keyboard)
+  shell.style.top=(vv?.offsetTop||0)+'px'
+  shell.style.left=(vv?.offsetLeft||0)+'px'
+  shell.style.width=width+'px'; shell.style.height=height+'px'
+  sky.style.top=shell.style.top;sky.style.height=height+'px'
+  if(wasNear)stream.scrollTop=stream.scrollHeight
+ }
+ const queueAdjust=()=>{if(!frame)frame=requestAnimationFrame(adjust)}
+ const settleAdjust=()=>{queueAdjust();clearTimeout(settle);settle=setTimeout(queueAdjust,320)}
+ vv?.addEventListener('resize',queueAdjust)
+ vv?.addEventListener('scroll',queueAdjust)
+ window.addEventListener('resize',settleAdjust)
+ $('draft').addEventListener('focus',settleAdjust)
+ $('draft').addEventListener('blur',settleAdjust)
+ adjust()
+}
 async function init(){
  await window.starlettersEntryReady
  let old;try{old=await startDB()}catch{db=null}
  S=old||fresh();prepareRates(S);P=S.p;atmosphere(Date.now(),false)
  if(!old){add('你來了。');add('今晚想聊點什麼？');save()}
- for(const k of ['more','photo','emoji'])$('send').querySelector('[data-a='+k+']').innerHTML=ic(k,23)
+ for(const k of ['more','photo','emoji','call'])$('send').querySelector('[data-a='+k+']').innerHTML=ic(k,23)
  $('back').innerHTML=ic('back');$('close').innerHTML=ic('close')
  $('fly').innerHTML=ic('send',22)
  $('draft').value=S.draft
  window.addEventListener('pagehide',()=>{if(draftTimer){clearTimeout(draftTimer);draftTimer=null;save()}})
  render();openDaily();save();setInterval(pulse,350)
- const viewport=window.visualViewport
- if(viewport){const adjust=()=>{if(viewport.scale!==1)return;$('shell').style.height=viewport.height+'px';$('shell').style.top=viewport.offsetTop+'px';if(document.activeElement===$('draft'))$('stream').scrollTop=$('stream').scrollHeight};viewport.addEventListener('resize',adjust);viewport.addEventListener('scroll',adjust);adjust()}
+ installViewport()
  initOffline()
 }
 init()
