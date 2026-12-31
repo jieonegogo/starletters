@@ -105,7 +105,7 @@ async function initOffline(){
   const check=async()=>{
    try{
     if(!navigator.serviceWorker.controller)return status('請在連線時重開一次以完成離線設定')
-    const name='starletters-v22'
+    const name='starletters-v23'
     if(!(await caches.keys()).includes(name))return status('新版離線資料尚未就緒，請保持連線並重開')
     const c=await caches.open(name)
     const assets=await Promise.all(['./index.html','./app.js','./style.css','./cards.js','./sky.webp','./entry.js','./entry-config.js'].map(k=>c.match(k)))
@@ -249,6 +249,7 @@ const linesOf=s=>s.split(/\r?\n/).map(v=>v.trim()).filter(Boolean)
 const chooseLine=(k,fallback)=>rand(linesOf(P[k]))||fallback
 function upgrade(s){
  const p=s.p
+ if(typeof p.saveChat!=='boolean')p.saveChat=true
  for(const [k,d] of Object.entries(extraDefaults))if(typeof p[k]!==typeof d)p[k]=d
  for(const k in bgNames)if(!goodPic(p[k]))p[k]=''
  s.gallery=Array.isArray(s.gallery)?s.gallery.filter(goodPic):[]
@@ -334,13 +335,113 @@ function decorate(){
 }
 
 
-const defaults={...extraDefaults,...patDefaults,frames:{},onceDaily:false,manual:false,join:false,randomQuote:true,writing:'正在輸入…',night:'跟隨系統',hideGroups:[],you:'沈星回',me:'我',name:'星間來信',mode:'純隨機',groups:[],lo:3,hi:7,auto:false,interval:6,typing:true,receipt:true,mark:'圖形',readOnly:false,quote:true,time:'24 小時',audio:false,volume:15,out:'水滴',incoming:'星光',tap:'輕敲',mix:false,slim:false,immersive:false,theme:0,size:17,font:'系統',alpha:96,blur:0,light:100,radius:20,sent:themes[0][3],got:'#ffffff',mePic:'',youPic:'',wall:'',dailyPic:'',built:true,first:day(),intro:true,showCall:true,showAvatar:true}
+const defaults={saveChat:true,...extraDefaults,...patDefaults,frames:{},onceDaily:false,manual:false,join:false,randomQuote:true,writing:'正在輸入…',night:'跟隨系統',hideGroups:[],you:'沈星回',me:'我',name:'星間來信',mode:'純隨機',groups:[],lo:3,hi:7,auto:false,interval:6,typing:true,receipt:true,mark:'圖形',readOnly:false,quote:true,time:'24 小時',audio:false,volume:15,out:'水滴',incoming:'星光',tap:'輕敲',mix:false,slim:false,immersive:false,theme:0,size:17,font:'系統',alpha:96,blur:0,light:100,radius:20,sent:themes[0][3],got:'#ffffff',mePic:'',youPic:'',wall:'',dailyPic:'',built:true,first:day(),intro:true,showCall:true,showAvatar:true}
 const fresh=()=>({v:1,p:{...defaults},cards:starter(),messages:[],days:[],journal:[],letters:[],saved:[],pending:[],opened:[],custom:[],stickers:[]})
-let db,S,P,here='',lastActive=Date.now(),quoted='',slot='',page=1,find='',group='',kind='全部',tab='功能',selected=new Set(),tone,tm,hold,voice,track,callTimer,toastTimer,openDay=day()
+let db,S,P,here='',lastActive=Date.now(),quoted='',quotedPhoto='',slot='',page=1,find='',group='',kind='全部',tab='功能',selected=new Set(),tone,tm,hold,voice,track,callTimer,toastTimer,openDay=day()
 function toast(t){const el=$('toast');($('dialog').open?$('dialog'):document.body).append(el);el.textContent=t;el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,2900)}
-function startDB(){return new Promise((resolve,reject)=>{let req=indexedDB.open('stars-letter',1);req.onupgradeneeded=()=>req.result.createObjectStore('data');req.onerror=()=>reject(req.error);req.onsuccess=()=>{db=req.result;const q=db.transaction('data').objectStore('data').get('main');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)}})}
-function save(){if(!db){toast('無法使用本機儲存，離開前請匯出備份');return}
- try{const tx=db.transaction('data','readwrite');tx.objectStore('data').put(S,'main');tx.onabort=()=>toast('儲存失敗，請檢查空間並匯出備份')}catch{toast('這次未能儲存，請先備份')}}
+// 2.3: atomically store text and deduplicated media in bounded records.
+// The previous 'main' record is removed only in the transaction that commits main23.
+const STORE_HEAD='main23', CHUNK=256*1024, REF='~sl23~'
+let storedHead=null, storedMedia=new Map(), saving=false, dirty=false, saveError='', lastSaveWarning=0
+const pieces=s=>Math.max(1,Math.ceil(s.length/CHUNK))
+const mediaKey=(id,n)=>'23:media:'+id+':'+n
+const textKey=n=>'23:text:'+n
+const mediaValue=v=>typeof v==='string'&&/^data:(image|audio)\/[\w.+-]+;base64,/.test(v)
+function storageLabel(){
+ const el=$('storageState')
+ if(el)el.textContent=saveError?'未能儲存：'+saveError+'。請先備份，再重試。':saving||dirty?'儲存中…':'本機資料已儲存'
+}
+function reportSave(e){
+ const reason=e?.name||'UnknownError'
+ console.warn('Starletters storage:',reason)
+ saveError=reason==='QuotaExceededError'?'空間不足':reason==='ConflictError'?'另一個分頁已更新資料，請先備份並重開':'瀏覽器儲存暫時失敗（'+reason+'）'
+ storageLabel()
+ if(Date.now()-lastSaveWarning>60000){lastSaveWarning=Date.now();toast('這次未能儲存，請先備份；可到「匯入與備份」重試')}
+}
+function startDB(){return new Promise((resolve,reject)=>{
+ const req=indexedDB.open('stars-letter',1)
+ req.onupgradeneeded=()=>req.result.createObjectStore('data')
+ req.onerror=()=>reject(req.error)
+ req.onsuccess=()=>{
+  db=req.result
+  db.onversionchange=()=>{db.close();db=null;reportSave({name:'InvalidStateError'})}
+  const tx=db.transaction('data'),os=tx.objectStore('data'),q=os.get(STORE_HEAD)
+  tx.onabort=()=>reject(tx.error||Error('讀取失敗'))
+  q.onerror=()=>reject(q.error)
+  q.onsuccess=()=>{
+   const h=q.result
+   if(!h){const legacy=os.get('main');legacy.onsuccess=()=>resolve(legacy.result);legacy.onerror=()=>reject(legacy.error);return}
+   if(h.format!==23||!Number.isInteger(h.parts)||h.parts<1||!Array.isArray(h.media)){reject(Error('儲存索引有誤'));return}
+   const read=(key,n)=>new Promise((res,rej)=>{
+    const chunks=Array.from({length:n},(_,i)=>new Promise((r,j)=>{const x=os.get(key(i));x.onsuccess=()=>typeof x.result==='string'?r(x.result):j(Error('缺少儲存片段'));x.onerror=()=>j(x.error)}))
+    Promise.all(chunks).then(a=>res(a.join('')),rej)
+   })
+   Promise.all([read(textKey,h.parts),...h.media.map(([id,n])=>read(i=>mediaKey(id,i),n))]).then(([json,...images])=>{
+    const byId=new Map(h.media.map(([id],i)=>[id,images[i]]))
+    const state=JSON.parse(json,(_,v)=>{
+     if(typeof v!=='string'||!v.startsWith(REF))return v
+     if(v.startsWith(REF+'s'))return v.slice(REF.length+1)
+     const id=v.slice(REF.length+1)
+     if(!byId.has(id))throw Error('找不到原始圖片')
+     return byId.get(id)
+    })
+    storedHead=h;storedMedia=new Map(h.media.map(([id,n],i)=>[images[i],{id,n}]))
+    resolve(state)
+   }).catch(reject)
+  }
+ }
+})}
+function save(){
+ dirty=true
+ if(!db){reportSave({name:'InvalidStateError'});return}
+ if(saving)return
+ if(saveError.includes('另一個分頁'))return
+ saving=true;dirty=false
+ let tx
+ try{
+  const next=new Map()
+  const persisted=S.p.saveChat===false?{...S,messages:S.messages.filter(m=>!m.sessionOnly||m.fav),pending:S.pending.filter(j=>S.messages.some(m=>m.id===j.id&&(!m.sessionOnly||m.fav)))}:{...S,messages:S.messages.filter(m=>!m.sessionOnly||m.fav),pending:S.pending.filter(j=>!S.messages.some(m=>m.id===j.id&&m.sessionOnly&&!m.fav))}
+  const json=JSON.stringify(persisted,(_,v)=>{
+   if(mediaValue(v)){
+    let entry=next.get(v)||storedMedia.get(v)
+    if(!entry)entry={id:uid(),n:pieces(v)}
+    next.set(v,entry);return REF+'m'+entry.id
+   }
+   return typeof v==='string'&&v.startsWith(REF)?REF+'s'+v:v
+  })
+  const head={format:23,revision:uid(),parts:pieces(json),media:[...next.values()].map(({id,n})=>[id,n]),bytes:new Blob([json]).size+[...next.keys()].reduce((n,v)=>n+v.length,0)}
+  tx=db.transaction('data','readwrite');const os=tx.objectStore('data')
+  const finish=e=>{saving=false;dirty=true;reportSave(e)}
+  let problem
+  tx.onabort=()=>finish(problem||tx.error||{name:'AbortError'})
+  tx.oncomplete=()=>{storedHead=head;storedMedia=next;saving=false;saveError='';storageLabel();if(dirty)save()}
+  const check=os.get(STORE_HEAD)
+  check.onsuccess=()=>{
+   try{
+    if((check.result?.revision||null)!==(storedHead?.revision||null)){problem={name:'ConflictError'};tx.abort();return}
+    const write=(s,key)=>{for(let i=0;i<pieces(s);i++)os.put(s.slice(i*CHUNK,(i+1)*CHUNK),key(i))}
+    for(const [v,{id,n}] of storedMedia)if(!next.has(v))for(let i=0;i<n;i++)os.delete(mediaKey(id,i))
+    for(const [v,{id}] of next)if(!storedMedia.has(v))write(v,i=>mediaKey(id,i))
+    write(json,textKey)
+    for(let i=head.parts;i<(storedHead?.parts||0);i++)os.delete(textKey(i))
+    os.put(head,STORE_HEAD)
+    if(!storedHead)os.delete('main')
+   }catch(e){problem=e;tx.abort()}
+  }
+  storageLabel()
+ }catch(e){if(tx){try{tx.abort()}catch{}}saving=false;dirty=true;reportSave(e)}
+}
+async function storageUsage(){
+ const el=$('storageUsage');if(!el)return
+ const mb=n=>(n/1048576).toFixed(1)+' MB'
+ const images=new Set()
+ JSON.stringify(S,(_,v)=>{if(mediaValue(v)){images.add(v);return ''}return v})
+ const n=[...images].reduce((a,v)=>a+v.length,0)
+ let detail='唯一圖片／音效約 '+mb(n)+' · '+images.size+' 份；共 '+S.cards.length+' 張字卡、'+S.stickers.length+' 張貼圖、'+S.messages.length+' 則對話。'
+ try{const e=await navigator.storage.estimate();if(e.quota)detail+=' 瀏覽器估計此網站已使用 '+mb(e.usage||0)+' / '+mb(e.quota)+'（非保證可用空間）。'}catch{}
+ if(el.isConnected)el.textContent=detail
+ storageLabel()
+}
 const allGroups=()=>[...new Set([...S.cards.map(c=>c.g),...S.custom])]
 const enabled=c=>!P.hideGroups.includes(c.g)&&!c.off&&(!c.built||P.built)
 function pool(mode=P.mode){return S.cards.filter(c=>enabled(c)&&(mode==='純隨機'||(mode==='自選混合'?P.groups.includes(c.g):mode==='我的字卡'?!c.built:c.g===mode)))}
@@ -384,9 +485,10 @@ function dailyInfo(d=day()){
  return n
 }
 function add(t,mine=false,extra={}){
- const m={id:uid(),t,mine,at:Date.now(),identity:mine?"":S.activeID,...extra};S.messages.push(m);return m
+ const m={id:uid(),t,mine,at:Date.now(),identity:mine?"":S.activeID,...extra,...(P.saveChat===false?{sessionOnly:true}:{})};S.messages.push(m);return m
 }
 let view=65
+function quoteContent(t,p){return goodPic(p)?'<img class="quote-image" src="'+esc(p)+'" alt="被引用的圖片">':esc(t)}
 function chat(bottom=false){
  const stream=$('stream'),near=stream.scrollHeight-stream.scrollTop-stream.clientHeight<110,old=stream.scrollTop
  let prev=null,mark='',html=S.messages.length>view?'<center>'+b('older','載入較早的訊息','','soft')+'</center>':''
@@ -397,7 +499,7 @@ function chat(bottom=false){
   if(isPat(m)){prev=null;html+=patLine(patLabel(m),m.mine?P.markOut:P.markIn,m.id,m.fav);continue}
   const merged=P.mergeFaces&&prev&&m.mine===prev.mine&&m.identity===prev.identity&&m.at-prev.at<120000&&day(prev.at)===d
   prev=m
-  html+=`<div class="line ${merged?'merged':''} ${m.mine?'mine':''}">${P.showAvatar?avatar(m.mine?'me':'you',m.identity||''):''}<button class="bubble" data-a="message" data-i="${m.id}" aria-label="${esc(m.t)}，訊息選單">${m.quote?'<cite>'+esc(m.quote)+'</cite>':''}${m.photo?'<img src="'+esc(m.photo)+'" alt="照片">':esc(m.t)}${m.fav?'<span class="fav">♥</span>':''}</button><span class="tiny">${P.time==='隱藏'?'':stamp(m.at)}${m.mine&&m.read&&P.receipt?(P.mark==='圖形'?ic('tick',16):' 已讀'):''}</span></div>`
+  html+=`<div class="line ${merged?'merged':''} ${m.mine?'mine':''}">${P.showAvatar?avatar(m.mine?'me':'you',m.identity||''):''}<button class="bubble" data-a="message" data-i="${m.id}" aria-label="${esc(m.t)}，訊息選單">${m.quote||m.quotePhoto?'<cite>'+quoteContent(m.quote,m.quotePhoto)+'</cite>':''}${m.photo?'<img src="'+esc(m.photo)+'" alt="照片">':esc(m.t)}${m.fav?'<span class="fav">♥</span>':''}</button><span class="tiny">${P.time==='隱藏'?'':stamp(m.at)}${m.mine&&m.read&&P.receipt?(P.mark==='圖形'?ic('tick',16):' 已讀'):''}</span></div>`
  }
  $('log').innerHTML=html
  const scroll=()=>stream.scrollTop=stream.scrollHeight
@@ -497,12 +599,12 @@ function replyCard(first){
   chooseIdentity()
   if(pct(r.pat)){add(patText(false),false,{kind:'pat'});beep('tap')}
  }
- const q=P.randomQuote&&pct(r.cite)?rand(S.messages.filter(x=>x.mine&&!isPat(x)).slice(-10))?.t:''
+ const q=P.randomQuote&&pct(r.cite)?rand(S.messages.filter(x=>x.mine&&!isPat(x)).slice(-10)):null
  const faces=S.cards.filter(x=>x.g==='表情'&&!x.photo&&enabled(x))
  const em=faces.length&&pct(r.emoji)?rand(faces).t:''
  const combine=em&&P.mix&&!c.photo
  if(combine)c.t=pct(r.before)?em+' '+c.t:c.t+' '+em
- add(c.t,false,{photo:c.photo,quote:q})
+ add(c.t,false,{photo:c.photo,quote:q?.t||'',quotePhoto:q?.photo||''})
  if(em&&!combine)add(em)
  if(S.stickers.length&&pct(r.sticker))add('貼圖',false,{photo:rand(S.stickers)})
  beep('incoming')
@@ -592,7 +694,7 @@ function startCall(incoming){
 
 function send(t,photo='',tap=false){
  if(!P.manual&&!pool().length){show('mode');toast('這個卡池是空的，先選一個有字卡的模式吧');return false}
- const m=add(t,true,tap?{kind:'pat'}:{photo,quote:quoted});if(!tap){quoted='';$('quote').hidden=true}
+ const m=add(t,true,tap?{kind:'pat'}:{photo,quote:quoted,quotePhoto:quotedPhoto});if(!tap){quoted='';quotedPhoto='';$('quote').hidden=true}
  if(!P.manual)queue(m.id)
  beep(tap?'tap':'out');lastActive=Date.now();chat(true);save();return true
 }
@@ -631,10 +733,11 @@ $('draft').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!match
 const titles={entrySettings:'入場密碼',patSettings:'拍一拍設定',crop:'調整圖片',rates:'機率設定',identities:'對方的形象',moods:'心情日曆',ring:'模擬來電',hangup:'模擬通話',mode:'回覆模式',cards:'我的字卡',edit:'編輯字卡',new:'新增字卡',import:'批次匯入',review:'確認匯入',heart:'心動收藏',message:'訊息選單',letter:'今日來信',mail:'星間信箱',read:'讀信',compose:'寄給未來',tools:'星光工具箱',days:'重要日',diary:'心情手帳',settings:'聊天設定',look:'外觀設定',data:'匯入與備份',stats:'聊天統計',choice:'幫我抉擇',luck:'今日星籤',music:'音樂播放器',call:'視訊通話',emoji:'表情與貼圖',more:'更多功能',image:'儲存圖片',profile:'暱稱與頭像',restore:'還原完整備份',settingsClip:'音效',choose:'選取對話',detail:'來信內容',saved:'主題收藏',group:'管理分組'}
 let historyStack=[],candidate=[],backup,editID='',batchText='',batchGroup='',imageURL='',currentLetter=null,decision='',pickedGroup='',draftAnswer='',editReturn=0
 const content=$('content'),dialog=$('dialog')
-function close(){crop=null;dialog.close();historyStack=[];here='';chrome()}
+function close(){cardObserver?.disconnect();crop=null;dialog.close();historyStack=[];here='';chrome()}
 function back(){if(!historyStack.length)return close();const [name,y]=historyStack.pop();show(name,false);dialog.scrollTop=y}
 $('back').onclick=back;$('close').onclick=close;dialog.oncancel=()=>{crop=null;here='';historyStack=[];chrome()}
 function show(name,push=true){
+ cardObserver?.disconnect()
  if(dialog.open&&here&&here!==name&&push)historyStack.push([here,dialog.scrollTop])
  if(name!=='crop')crop=null
  if(name!=='arrival')clearTimeout(arrivalTimer)
@@ -645,6 +748,7 @@ function show(name,push=true){
  if(name==='patSettings')previewPat()
  if(name==='crop')bindCrop()
  if(name==='cards')listCards()
+ if(name==='data')storageUsage()
 }
 function refresh(){const y=dialog.scrollTop;show(here,false);dialog.scrollTop=y}
 function options(arr,v){return arr.map(x=>`<option ${x===v?'selected':''} value="${esc(x)}">${esc(x)}</option>`).join('')}
@@ -656,10 +760,23 @@ const range=(k,l,min,max,u)=>`<label class="box">${l}　<span class="tag">${P[k]
 const tiles=arr=>'<div class="grid">'+arr.map(([a,t,k])=>b(a,t,k,'tile')).join('')+'</div>'
 const strip=h=>'<div class="strip">'+h+'</div>'
 const visibleCard=c=>kind==='全部'||kind==='自建'&&!c.built||kind==='內建'&&c.built||kind==='停用'&&!enabled(c)
-function listCards(){
+let cardObserver=null
+function listCards(append=false){
+ cardObserver?.disconnect()
  const arr=S.cards.filter(c=>visibleCard(c)&&(!group||c.g===group)&&c.t.toLowerCase().includes(find.toLowerCase()))
- $('count').textContent='共 '+arr.length+' 張 · 已啟用 '+arr.filter(enabled).length+' 張'
- $('listing').innerHTML=arr.slice(0,page*35).map(c=>`<div class="item"><div class="fill ${enabled(c)?'':'disabled'}">${c.photo?'<img src="'+esc(c.photo)+'" alt="">':''}${esc(c.t)}<small>${esc(c.g)} · ${c.built?'內建':'自建'}</small></div>${ib('switch',c.off?'恢復':'停用',c.off?'off':'eye',c.id)}${ib('edit','編輯','edit',c.id)}${ib('delcard','刪除','del',c.id)}</div>`).join('')+(arr.length>page*35?b('nextpage','再顯示 35 張','','soft full'):arr.length?'':note('這裡還沒有符合的字卡。'))
+ const listing=$('listing'),count=Math.min(arr.length,page*35)
+ const previous=append?listing.querySelectorAll('.card-row').length:0
+ $('count').textContent='已顯示 '+count+' / '+arr.length+' 張 · 啟用 '+arr.filter(enabled).length
+ const rows=arr.slice(previous,count).map(c=>`<div class="item card-row"><div class="fill ${enabled(c)?'':'disabled'}">${c.photo?'<img loading="lazy" src="'+esc(c.photo)+'" alt="">':''}${esc(c.t)}<small>${esc(c.g)} · ${c.built?'內建':'自建'}</small></div>${ib('switch',c.off?'恢復':'停用',c.off?'off':'eye',c.id)}${ib('edit','編輯','edit',c.id)}${ib('delcard','刪除','del',c.id)}</div>`).join('')
+ if(!append)listing.innerHTML=rows
+ else{listing.querySelector('#cardMore')?.remove();listing.insertAdjacentHTML('beforeend',rows)}
+ if(!arr.length)listing.innerHTML=note('這裡還沒有符合的字卡。')
+ if(count<arr.length){
+  listing.insertAdjacentHTML('beforeend','<div id="cardMore">'+b('nextpage','載入更多…','','soft full')+'</div>')
+  if('IntersectionObserver' in window){cardObserver=new IntersectionObserver(entries=>{
+   if(here==='cards'&&entries.some(e=>e.isIntersecting)&&$('cardMore')){page++;listCards(true)}
+  },{root:dialog,rootMargin:'0px 0px 180px 0px'});cardObserver.observe($('cardMore'))}
+ }
 }
 function chooseGroup(g){return `<label>分組<select id="groupSelect">${options([...new Set([g,...allGroups(),'未分組'].filter(Boolean))],g)}</select></label>`+input('groupName','或填寫新分組名稱','','text',32)}
 function editor(){
@@ -769,7 +886,7 @@ const pages={entrySettings:()=>note('入場密碼適用於每個訪客；記住�
  hangup:()=>'<div class="call">'+avatar('you')+'<h2>'+esc(whoName())+'</h2><p>對方掛斷了電話</p>'+b('chat','回聊天室','','soft')+'</div>',
  settings,profile:()=>avatarFields()+field('name','網站名稱')+note('更改後會自動儲存。'),
  mode:()=>manualSwitch()+item('rates','機率設定','chart')+note('每次回覆都會從當前卡池隨機抽取，允許重複。不分析訊息內容，不連接 AI。')+strip([...new Set(['純隨機','我的字卡','自選混合',...allGroups()])].map(g=>b('pickmode',g+' · '+pool(g).length,'',P.mode===g?'on':'',g)).join(''))+(P.mode==='自選混合'?'<h3>選擇要混合的分組</h3>'+strip(allGroups().map(g=>b('mixgroup',g,'',P.groups.includes(g)?'on':'',g)).join('')):'')+box('目前使用 <strong>'+esc(P.mode)+'</strong>，共 '+pool().length+' 張。')+toggle('built','使用內建字卡','關閉後，僅從你新增或匯入的字卡抽取。')+acts(b('cards','管理字卡','cards','soft')+b('chat','回聊天室','','primary')),
- cards:()=>row(b('new','新增','more','primary')+b('import','匯入','','soft')+b('export','匯出','','soft')+b('group','分組','','soft'))+strip(['全部','自建','內建','停用'].map(k=>b('kind',k,'',kind===k?'on':'',k)).join(''))+`<div class="row"><input class="fill" type="search" aria-label="搜尋字卡" id="find" placeholder="搜尋字卡" value="${esc(find)}"><select class="fill" aria-label="篩選分組" id="filter"><option value="">所有分組</option>${options(allGroups(),group)}</select></div><div class="actions"><small class="fill" id="count"></small>${b('mode','抽卡模式','cards','soft small')}</div><div id="listing"></div>`,
+ cards:()=>row(b('new','新增','more','primary')+b('import','匯入','','soft')+b('export','匯出','','soft')+b('group','分組','','soft'))+b('cleanCards','批量清理多餘標點','edit','soft full')+strip(['全部','自建','內建','停用'].map(k=>b('kind',k,'',kind===k?'on':'',k)).join(''))+`<div class="row"><input class="fill" type="search" aria-label="搜尋字卡" id="find" placeholder="搜尋字卡" value="${esc(find)}"><select class="fill" aria-label="篩選分組" id="filter"><option value="">所有分組</option>${options(allGroups(),group)}</select></div><div class="actions"><small class="fill" id="count"></small>${b('mode','抽卡模式','cards','soft small')}</div><div id="listing"></div>`,
  group:()=>input('addgroup','新分組名稱','','text',32)+b('addgroup','建立分組','','primary full')+allGroups().map(g=>`<div class="item"><span class="fill">${esc(g)} · ${S.cards.filter(c=>c.g===g).length}</span>${ib('groupOff','切換分組啟用',P.hideGroups.includes(g)?'off':'eye',g)+ib('rename','重新命名','edit',g)}${ib('delgroup','移至未分組','del',g)}</div>`).join(''),
  new:editor,edit:editor,
  import:()=>note('TXT 每行一張，獨立一行的【分組名稱】會套用到下面的字卡。也支援本站 JSON 字卡包與常見卡片陣列。')+acts(b('file','選取 TXT 或 JSON','cards','soft'))+'<label>也可直接貼上<textarea id="batch" rows="5" placeholder="是&#10;不是&#10;開心&#10;不開心">'+esc(batchText)+'</textarea></label>'+chooseGroup('未分組')+b('preview','預覽字卡','','primary full'),
@@ -778,7 +895,7 @@ const pages={entrySettings:()=>note('入場密碼適用於每個訪客；記住�
  saved:()=>S.saved.map((v,i)=>row(b('loadStyle',v.name,'palette','item fill',i)+ib('delStyle','刪除','del',i))).join('')||note('在外觀設定裡按「保存主題」，就可以在這裡切換。'),
  more:()=>tiles([['today','今日狀態','star'],['searchPage','搜尋對話','search'],['mode','回覆模式','cards'],['photo','傳相片','photo'],['tap','拍一拍','tap'],['cards','字卡庫','cards'],['heart','心動收藏','heart'],['choose','對話長圖','photo'],['tools','工具箱','tools'],['look','外觀設定','palette'],['settings','聊天設定','gear'],['data','匯入與備份','db'],...(P.showCall?[['call','模擬通話','call']]:[])]),
  tools:()=>tiles([['stats','星間回憶錄','chart'],['choice','幫我抉擇','choice'],['luck','今日星籤','moon'],['days','重要日','days'],['diary','心情手帳','book'],['mail','信箱','mail'],['music','音樂播放器','music'],['choose','對話長圖','photo']]),
- data:()=>box('本機資料 · v2.1<small id="offlineState">'+esc(offlineState)+'</small>'+note('入場密碼只限制一般訪客，其他裝置看不到你的本機內容。換瀏覽器、換手機或清除網站資料前請先備份。檔案未加密，請妥善保管。'))+item('backup','下載完整備份（含對話和圖片）','db')+item('restoreFile','從完整備份還原','db')+item('export','匯出全部字卡','cards')+item('onlyMine','只匯出自建字卡','cards')+item('import','匯入字卡','cards')+note('字卡包只包含字卡與分組，不包含私人對話。完整備份不含播放器暫載的音樂。')+acts(b('clearChat','清空對話與收藏','','red')+b('reset','重設所有資料','','red')),
+ data:()=>box('本機資料 · v2.3<small id="offlineState">'+esc(offlineState)+'</small><p id="storageState" role="status"></p><p class="note" id="storageUsage"></p>'+b('retryStorage','重試儲存','','soft full')+note('入場密碼只限制一般訪客，其他裝置看不到你的本機內容。換瀏覽器、換手機或清除網站資料前請先備份。檔案未加密，請妥善保管。'))+item('backup','下載完整備份（含對話和圖片）','db')+item('restoreFile','從完整備份還原','db')+toggle('saveChat','保存新聊天紀錄','關閉後，新訊息僅保留在本次開啟的網頁，舊對話與已收藏訊息不會刪除。')+item('export','匯出全部字卡','cards')+item('onlyMine','只匯出自建字卡','cards')+item('import','匯入字卡','cards')+note('字卡包只包含字卡與分組，不包含私人對話。完整備份不含播放器暫載的音樂。')+acts(b('clearChat','清空對話與收藏','','red')+b('reset','重設所有資料','','red')),
  restore:()=>box('備份含 '+backup.cards.length+' 張字卡、'+backup.messages.length+' 則訊息，確定要取代目前全部資料嗎？')+b('backup','先下載目前的備份','db','soft full')+acts(b('back','取消','','soft')+b('restoreNow','確認取代','','red')),
 
  heart:()=>note('輕點聊天氣泡就能收藏。')+acts(b('chooseFav','製作收藏長圖','photo','soft'))+S.messages.filter(m=>m.fav).reverse().map(m=>msgItem(m)).join(''),
@@ -840,7 +957,7 @@ function preview(text,g){
 function verify(s){
  const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d))
  if(s?.v!==1||!s.p||!['cards','messages','days','letters','journal','pending','custom','saved','stickers','opened'].every(k=>Array.isArray(s[k])))throw Error('請選擇本站的完整備份')
- if(!s.cards.every(c=>goodID(c?.id)&&typeof c.t==='string'&&typeof c.g==='string'&&(!c.photo||goodPic(c.photo)))||!s.messages.every(m=>goodID(m?.id)&&typeof m.t==='string'&&Number.isFinite(m.at)&&(!m.photo||goodPic(m.photo)))||!s.stickers.every(goodPic)||!s.opened.every(validDate)||!s.journal.every(j=>goodID(j.id))||!s.custom.every(x=>typeof x==='string')||!s.pending.every(j=>goodID(j.id)&&Number.isFinite(j.at)&&Number.isInteger(j.extra)&&j.extra<=2)||![...s.letters,...s.days].every(x=>validDate(x.date)&&typeof x.t==='string'))throw Error('備份內容不完整')
+ if(!s.cards.every(c=>goodID(c?.id)&&typeof c.t==='string'&&typeof c.g==='string'&&(!c.photo||goodPic(c.photo)))||!s.messages.every(m=>goodID(m?.id)&&typeof m.t==='string'&&Number.isFinite(m.at)&&(!m.photo||goodPic(m.photo))&&(!m.quotePhoto||goodPic(m.quotePhoto)))||!s.stickers.every(goodPic)||!s.opened.every(validDate)||!s.journal.every(j=>goodID(j.id))||!s.custom.every(x=>typeof x==='string')||!s.pending.every(j=>goodID(j.id)&&Number.isFinite(j.at)&&Number.isInteger(j.extra)&&j.extra<=2)||![...s.letters,...s.days].every(x=>validDate(x.date)&&typeof x.t==='string'))throw Error('備份內容不完整')
  function clean(p){
   const r={...defaults}
   for(const k in defaults)if(typeof p[k]===typeof defaults[k])r[k]=p[k]
@@ -853,7 +970,7 @@ function verify(s){
   if(!Number.isInteger(r.theme)||!themes[r.theme])r.theme=0
   return r
  }
- prepareRates(s);s.p={...clean(s.p),rates:s.p.rates};s.saved=s.saved.map(t=>({name:String(t.name),style:clean(t.style)}));return s
+ prepareRates(s);s.p={...clean(s.p),rates:s.p.rates};s.saved=s.saved.map(t=>({...t,name:String(t.name),style:clean(t.style)}));return s
 }
 
 function manualSwitch(){return toggle('manual','手動「說話」',P.manual?'送出後，按輸入框上方的「說話」才會抽卡。':'目前為自動回覆，每次送出都會抽卡。')}
@@ -863,6 +980,22 @@ function asText(cards){
  return [...groups].map(([g,arr])=>'【'+g+'】\n'+arr.join('\n')).join('\n\n')
 }
 function exportText(cards){let link=document.createElement('a');link.download='星間字卡-'+day()+'.txt';link.href=URL.createObjectURL(new Blob(['\uFEFF'+asText(cards)],{type:'text/plain;charset=utf-8'}));document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000)}
+let cleanupRows=[]
+function cleanText(t){
+ let x=t.trim()
+ // Only remove a surrounding matching quote pair and/or a terminal comma.
+ const hadComma=/[,，]$/.test(x)
+ if(hadComma)x=x.slice(0,-1).trimEnd()
+ const pair=x.match(/^(["“「『])([\s\S]+)(["”」』])$/)
+ if(pair&&({'"':'"','“':'”','「':'」','『':'』'})[pair[1]]===pair[3]&&(hadComma||pair[1]==='"'))x=pair[2]
+ return x&&(hadComma||pair&&pair[1]==='"')&&x!==t?x:t
+}
+titles.cleanCards='批量清理標點'
+pages.cleanCards=()=>note('只檢查自建文字卡。預覽尾端多餘逗號及外層引號；原本有意保留的標點可取消勾選。不會合併或刪除字卡。')+
+ box('找到 '+cleanupRows.length+' 張候選卡')+
+ acts(b('cleanSelect','全選','','soft')+b('cleanNone','取消全選','','soft'))+
+ '<div class="scroll">'+cleanupRows.map((c,i)=>'<label class="item"><input type="checkbox" data-clean="'+i+'" '+(c.checked?'checked':'')+'><span class="fill"><small>'+esc(c.g)+'</small>'+esc(c.before)+'<small>→ '+esc(c.after)+'</small></span></label>').join('')+'</div>'+
+ b('applyClean','確認清理已勾選字卡','','primary full')
 let exportList=[]
 titles.formats='匯出字卡'
 pages.formats=()=>note('共 '+exportList.length+' 張。TXT 保留文字與【分組】，JSON 也含圖片。')+acts(b('txt','下載 TXT','','primary')+b('json','下載 JSON','','soft'))
@@ -872,8 +1005,14 @@ function tidyGroup(a,g){
  for(const z of [P.groups,P.hideGroups,S.custom]){let n=z.indexOf(a);if(n>=0)z.splice(n,1,...(g==='未分組'||z.includes(g)?[]:[g]))}
  if(P.mode===a)P.mode=g;if(group===a)group=g
 }
-function restoreData(obj){if(callState)endCall();S=obj;prepareRates(S);P=S.p;atmosphere(Date.now());view=65;lastActive=Date.now();quoted='';$('quote').hidden=true;$('draft').value=S.draft;find=group='';kind='全部';close();update()}
+function restoreData(obj){if(callState)endCall();S=obj;prepareRates(S);P=S.p;atmosphere(Date.now());view=65;lastActive=Date.now();quoted='';quotedPhoto='';$('quote').hidden=true;$('draft').value=S.draft;find=group='';kind='全部';close();update()}
 const actions={
+ retryStorage:()=>{save();storageUsage()},
+ cleanCards:()=>{cleanupRows=S.cards.filter(c=>!c.built&&!c.photo).map(c=>({id:c.id,g:c.g,before:c.t,after:cleanText(c.t),checked:true})).filter(c=>c.before!==c.after);show('cleanCards')},
+ cleanSelect:()=>{cleanupRows.forEach(c=>c.checked=true);refresh()},
+ cleanNone:()=>{cleanupRows.forEach(c=>c.checked=false);refresh()},
+ applyClean:()=>{const changes=cleanupRows.filter(c=>c.checked);if(!changes.length)return toast('尚未勾選字卡');if(!confirm('確認清理 '+changes.length+' 張字卡的標點？'))return;const map=new Map(changes.map(c=>[c.id,c]));let n=0;for(const c of S.cards){const v=map.get(c.id);if(v&&c.t===v.before){c.t=v.after;n++}}save();back();toast('已清理 '+n+' 張字卡')},
+
  resetRates,rateTab:i=>{rateTab=i;show('rates')},answerCall:()=>startCall(true),
  addID:()=>{const name=prompt('新增形象的暱稱')?.trim();if(name){S.identities.push({id:uid(),name:name.slice(0,20),pic:''});update()}},
  useID:i=>{S.activeID=i;update()},picID:i=>pickCrop('identity',i),adjustID:i=>startCrop('identity',i),
@@ -887,7 +1026,7 @@ const actions={
  tab:i=>{tab=i;show('settings')},
  test:i=>beep(i,true),clip:i=>file('audio/*',async f=>{if(f.size>2000000)throw Error('請選 2 MB 以內的音效');P[i+'Clip']=await dataURL(f);update()}),
  pickmode:i=>{P.mode=i;update()},mixgroup:i=>{P.groups=P.groups.includes(i)?P.groups.filter(x=>x!==i):[...P.groups,i];update()},
- kind:i=>{kind=i;page=1;refresh()},nextpage:()=>{page++;listCards()},
+ kind:i=>{kind=i;page=1;refresh()},nextpage:()=>{page++;listCards(true)},
  new:()=>{editID='';draftAnswer='';show('new')},edit:i=>{editID=i;show('edit')},
  switch:i=>{const c=S.cards.find(x=>x.id===i);c.off=!c.off;save();listCards();chrome()},
  delcard:i=>{if(confirm('刪除這張字卡嗎？')){S.cards=S.cards.filter(x=>x.id!==i);update()}},
@@ -909,7 +1048,7 @@ const actions={
  export:()=>{exportList=S.cards;show('formats')},onlyMine:()=>{exportList=S.cards.filter(c=>!c.built);show('formats')},
  txt:()=>exportText(exportList),json:()=>download({cards:exportList},'星間字卡'),backup:()=>download(S,'星間來信完整備份'),
  restoreFile:()=>file('.json,application/json',async f=>{backup=verify(JSON.parse(await f.text()));show('restore')}),
- restoreNow:()=>{restoreData(backup);backup=null;toast('已還原備份')},
+ restoreNow:()=>{for(const m of backup.messages)delete m.sessionOnly;restoreData(backup);backup=null;toast('已載入備份，正在儲存；可到匯入與備份確認狀態')},
  clearChat:()=>{if(confirm('刪除所有對話和心動收藏？建議先備份。')){S.messages=[];S.pending=[];restoreData(S)}},
  reset:()=>{if(prompt('這將清除所有本機資料，包括字卡、信件、手帳和照片。輸入「重設」確認。')==='重設')restoreData(fresh())},
  theme:i=>{P.theme=Number(i);P.sent=themes[i][3];P.got=themes[i][4];update()},
@@ -921,7 +1060,7 @@ const actions={
  clearPic:i=>{P[i]='';P.frames={...P.frames};delete P.frames[i];update()},photo:()=>photo(v=>{close();send('相片',v)}),
  message:i=>{slot=i;show('message')},favorite:()=>{let m=S.messages.find(m=>m.id===slot);m.fav=!m.fav;save();chat();back();toast(m.fav?'已收藏':'已取消收藏')},
  reply:()=>quoteMessage(slot),
- unquote:()=>{quoted='';$('quote').hidden=true},
+ unquote:()=>{quoted='';quotedPhoto='';$('quote').hidden=true},
  remove:()=>{if(confirm('刪除這則訊息嗎？')){S.messages=S.messages.filter(m=>m.id!==slot);S.pending=S.pending.filter(j=>j.id!==slot);save();chat();back()}},
  copy:async()=>{let t=S.messages.find(m=>m.id===slot).t;try{await navigator.clipboard.writeText(t);toast('文字已複製')}catch{prompt('長按複製',t)}},
  addMessage:()=>{editID='';draftAnswer=S.messages.find(m=>m.id===slot).t;show('new')},
@@ -955,10 +1094,10 @@ const actions={
 function quoteMessage(id){
  const m=S.messages.find(m=>m.id===id)
  if(!P.quote||!m)return
- quoted=m.t
+ quoted=m.t;quotedPhoto=m.photo||''
  if(dialog.open)close()
  $('quote').hidden=false
- $('quote').innerHTML='<span class="fill">'+esc(quoted)+'</span>'+ib('unquote','取消引用','close')
+ $('quote').innerHTML='<span class="fill">'+quoteContent(quoted,quotedPhoto)+'</span>'+ib('unquote','取消引用','close')
  $('draft').focus()
 }
 // Release a stationary long press to keep iOS keyboard focus within the gesture.
@@ -998,6 +1137,7 @@ content.oninput=e=>{const el=e.target;if(here==='arrivalSettings'&&el.id?.starts
  if(el.type==='range'){el.previousElementSibling.textContent=el.value+el.dataset.unit;P[el.dataset.key]=Number(el.value);paint()}}
 content.onchange=e=>{
  const el=e.target,k=el.dataset.key
+ if(el.dataset.clean!==undefined){cleanupRows[+el.dataset.clean].checked=el.checked;return}
  if(el.dataset.rate)return rateEdit(el,true)
  if(el.id==='filter'){group=el.value;page=1;listCards();return}
  if(el.dataset.check){if(el.checked)selected.add(el.dataset.check);else selected.delete(el.dataset.check);return}
@@ -1193,7 +1333,11 @@ function installViewport(){
 }
 async function init(){
  await window.starlettersEntryReady
- let old;try{old=await startDB()}catch{db=null}
+ let old;try{old=await startDB()}catch(e){
+  db=null
+  $('shell').innerHTML='<main style="padding:24px"><h2>暫時無法讀取本機資料</h2><p>為避免覆蓋原本的字卡，已停止載入。請勿清除網站資料，重新整理再試。</p><button class="primary full" id="retryRead">重新整理</button></main>'
+  $('retryRead').onclick=()=>location.reload();return
+ }
  S=old||fresh();prepareRates(S);P=S.p;atmosphere(Date.now(),false)
  if(!old){add('你來了。');add('今晚想聊點什麼？');save()}
  for(const k of ['more','photo','emoji','call'])$('send').querySelector('[data-a='+k+']').innerHTML=ic(k,23)
